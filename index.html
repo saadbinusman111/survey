@@ -22,7 +22,7 @@ const {
   useEffect,
   useRef
 } = React;
-const SHEET_WEB_APP_URL = "";
+const SHEET_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxh8vZdNbuZ9g2-eMBb82qujcWZitExHvuv8CUmSM4UbBSod-x5JYW3s1QFOy8mUtbY/exec";
 const STORAGE_KEY = "umt_survey_responses_v1";
 const EMAILS_KEY = "umt_survey_emails_v1";
 const SECTIONS = [{
@@ -139,6 +139,17 @@ function loadEmails() {
 function saveEmails(list) {
   localStorage.setItem(EMAILS_KEY, JSON.stringify(list));
 }
+async function fetchSheetResponses() {
+  if (!SHEET_WEB_APP_URL) return loadResponses();
+  try {
+    const res = await fetch(SHEET_WEB_APP_URL, { method: "GET" });
+    const data = await res.json();
+    return Array.isArray(data) ? data : [];
+  } catch (e) {
+    console.warn("Sheet fetch failed", e);
+    return loadResponses();
+  }
+}
 function isValidEmail(v) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 }
@@ -173,7 +184,7 @@ function App() {
     ...prev,
     [qid]: val
   }));
-  const handleGate = e => {
+  const handleGate = async (e) => {
     e.preventDefault();
     setDuplicate(false);
     setEmailError("");
@@ -182,7 +193,13 @@ function App() {
       if (!isValidEmail(v)) setEmailError("Please enter a valid email address.");else setEmailError("Only official UMT emails are allowed (must end with @umt.edu.pk). Gmail, Yahoo and other domains are not accepted.");
       return;
     }
-    const emails = loadEmails();
+    let emails = [];
+    if (SHEET_WEB_APP_URL) {
+      const resps = await fetchSheetResponses();
+      emails = resps.map(r => (r.email || "").toLowerCase());
+    } else {
+      emails = loadEmails();
+    }
     if (emails.includes(v.toLowerCase())) {
       setDuplicate(true);
       return;
@@ -239,26 +256,40 @@ function App() {
     }
     setView("thanks");
   };
-  const clearAll = () => {
+  const clearAll = async () => {
     if (!window.confirm("Clear all saved responses and emails? This cannot be undone.")) return;
+    if (SHEET_WEB_APP_URL) {
+      try {
+        await fetch(SHEET_WEB_APP_URL, { method: "POST", mode: "no-cors", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "clear" }) });
+      } catch (err) { console.warn("Sheet clear failed", err); }
+      setResponses(await fetchSheetResponses());
+      return;
+    }
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem(EMAILS_KEY);
     setResponses([]);
   };
-  const removeEmail = (em) => {
+  const removeEmail = async (em) => {
     if (!window.confirm("Remove submission for " + em + "?")) return;
+    if (SHEET_WEB_APP_URL) {
+      try {
+        await fetch(SHEET_WEB_APP_URL, { method: "POST", mode: "no-cors", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "delete", email: em }) });
+      } catch (err) { console.warn("Sheet delete failed", err); }
+      setResponses(await fetchSheetResponses());
+      return;
+    }
     const newResponses = loadResponses().filter(r => r.email !== em);
     const newEmails = loadEmails().filter(e => e !== em);
     saveResponses(newResponses);
     saveEmails(newEmails);
     setResponses(newResponses);
   };
-  const unlockResults = e => {
+  const unlockResults = async (e) => {
     e.preventDefault();
-    if (resultsPass === "umt2026") { setResponses(loadResponses()); setResultsUnlocked(true); } else alert("Incorrect passcode.");
+    if (resultsPass === "umt2026") { setResponses(await fetchSheetResponses()); setResultsUnlocked(true); } else alert("Incorrect passcode.");
   };
-  const exportCSV = () => {
-    const rows = loadResponses();
+  const exportCSV = async () => {
+    const rows = await fetchSheetResponses();
     if (rows.length === 0) {
       alert("No responses yet.");
       return;
@@ -317,7 +348,7 @@ function App() {
     }, "Only @umt.edu.pk addresses are accepted.")), /*#__PURE__*/React.createElement("div", {
       className: "mt-6 text-center"
     }, /*#__PURE__*/React.createElement("button", {
-      onClick: () => { setResponses(loadResponses()); setView("results"); },
+      onClick: () => { (async () => { setResponses(await fetchSheetResponses()); setView("results"); })(); },
       className: "text-xs text-slate-400 underline"
     }, "View Results (admin)"))));
   }
@@ -423,7 +454,7 @@ function App() {
       exportCSV: exportCSV,
       clearAll: clearAll,
       removeEmail: removeEmail,
-      reload: () => setResponses(loadResponses()),
+      reload: () => { (async () => { setResponses(await fetchSheetResponses()); })(); },
       onBack: () => {
         setResultsUnlocked(false);
         setView("gate");
