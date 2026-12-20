@@ -180,6 +180,8 @@ function App() {
   const [resultsPass, setResultsPass] = useState("");
   const [resultsUnlocked, setResultsUnlocked] = useState(false);
   const [responses, setResponses] = useState(loadResponses());
+  const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const setAnswer = (qid, val) => setAnswers(prev => ({
     ...prev,
     [qid]: val
@@ -226,35 +228,43 @@ function App() {
     if (sectionIdx > 0) setSectionIdx(sectionIdx - 1);
   };
   const submit = async () => {
-    const record = {
-      email: email.toLowerCase(),
-      answers: {
-        ...answers
-      },
-      timestamp: new Date().toISOString()
-    };
-    const list = loadResponses();
-    list.push(record);
-    saveResponses(list);
-    const emails = loadEmails();
-    emails.push(email.toLowerCase());
-    saveEmails(emails);
-    setResponses(list);
-    if (SHEET_WEB_APP_URL) {
-      try {
-        await fetch(SHEET_WEB_APP_URL, {
-          method: "POST",
-          mode: "no-cors",
-          headers: {
-            "Content-Type": "application/json"
-          },
-          body: JSON.stringify(record)
-        });
-      } catch (err) {
-        console.warn("Sheet sync failed", err);
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      const record = {
+        email: email.toLowerCase(),
+        answers: {
+          ...answers
+        },
+        timestamp: new Date().toISOString()
+      };
+      const list = loadResponses();
+      list.push(record);
+      saveResponses(list);
+      const emails = loadEmails();
+      emails.push(email.toLowerCase());
+      saveEmails(emails);
+      setResponses(list);
+      setView("thanks");
+      if (SHEET_WEB_APP_URL) {
+        try {
+          await fetch(SHEET_WEB_APP_URL, {
+            method: "POST",
+            mode: "no-cors",
+            headers: {
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify(record)
+          });
+        } catch (err) {
+          console.warn("Sheet sync failed", err);
+        }
       }
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
-    setView("thanks");
   };
   const clearAll = async () => {
     if (!window.confirm("Clear all saved responses and emails? This cannot be undone.")) return;
@@ -397,11 +407,13 @@ function App() {
       className: "flex gap-3 mt-6"
     }, sectionIdx > 0 && /*#__PURE__*/React.createElement("button", {
       onClick: prevSection,
-      className: "flex-1 bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold rounded-xl py-3 tap"
+      disabled: submitting,
+      className: "flex-1 bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold rounded-xl py-3 tap disabled:opacity-50"
     }, "Back"), /*#__PURE__*/React.createElement("button", {
       onClick: nextSection,
-      className: "flex-1 bg-blue-700 hover:bg-blue-800 text-white font-semibold rounded-xl py-3 tap"
-    }, sectionIdx === SECTIONS.length - 1 ? "Submit" : "Next"))));
+      disabled: submitting,
+      className: "flex-1 bg-blue-700 hover:bg-blue-800 text-white font-semibold rounded-xl py-3 tap disabled:opacity-50 disabled:cursor-not-allowed"
+    }, sectionIdx === SECTIONS.length - 1 ? (submitting ? "Submitting..." : "Submit") : "Next"))));
   }
   if (view === "thanks") {
     return /*#__PURE__*/React.createElement("div", {
