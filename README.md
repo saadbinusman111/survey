@@ -27,9 +27,35 @@ By default responses are stored in each visitor's browser (localStorage). To col
 3. Replace the default code with:
 
 ```js
+function doGet(e) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+  const rows = sheet.getDataRange().getValues();
+  const out = [];
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
+    const rec = { email: r[0], timestamp: r[1], answers: {} };
+    for (let j = 0; j < 20; j++) rec.answers["Q" + (j + 1)] = r[2 + j] || "";
+    out.push(rec);
+  }
+  return ContentService.createTextOutput(JSON.stringify(out))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
 function doPost(e) {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
   const data = JSON.parse(e.postData.contents);
+  if (data.action === "delete") {
+    const rows = sheet.getDataRange().getValues();
+    for (let i = rows.length - 1; i >= 1; i--) {
+      if (String(rows[i][0]).toLowerCase() === String(data.email).toLowerCase()) sheet.deleteRow(i + 1);
+    }
+    return ContentService.createTextOutput(JSON.stringify({ ok: true })).setMimeType(ContentService.MimeType.JSON);
+  }
+  if (data.action === "clear") {
+    const last = sheet.getLastRow();
+    if (last > 1) sheet.deleteRows(2, last - 1);
+    return ContentService.createTextOutput(JSON.stringify({ ok: true })).setMimeType(ContentService.MimeType.JSON);
+  }
   const row = [data.email, data.timestamp];
   for (let i = 1; i <= 20; i++) row.push(data.answers["Q" + i] || "");
   sheet.appendRow(row);
