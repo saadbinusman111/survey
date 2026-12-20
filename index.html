@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#1e3a8a" />
+  <title>Mind &amp; Behavior Project — Survey</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    body { -webkit-tap-highlight-color: transparent; }
+    .tap { min-height: 48px; }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800">
+  <div id="root"></div>
+  <script>
+const {
+  useState,
+  useEffect,
+  useRef
+} = React;
+const SHEET_WEB_APP_URL = "";
+const STORAGE_KEY = "umt_survey_responses_v1";
+const EMAILS_KEY = "umt_survey_emails_v1";
+const SECTIONS = [{
+  title: "Section 1: Exam Stress Levels",
+  questions: [{
+    id: "Q1",
+    text: "Do you feel stressed during exam days?",
+    options: ["Always", "Often", "Sometimes", "Rarely", "Never"]
+  }, {
+    id: "Q2",
+    text: "How would you describe your stress level during exams?",
+    options: ["Very high", "High", "Moderate", "Low", "No stress"]
+  }, {
+    id: "Q3",
+    text: "When do you usually experience exam stress?",
+    options: ["Before exams", "During exams", "After exams", "Throughout exam season"]
+  }, {
+    id: "Q4",
+    text: "Do you feel nervous before entering the examination hall?",
+    options: ["Always", "Often", "Sometimes", "Never"]
+  }, {
+    id: "Q5",
+    text: "Does thinking about upcoming exams make you worried?",
+    options: ["Yes", "Sometimes", "No"]
+  }]
+}, {
+  title: "Section 2: Causes of Exam Stress",
+  questions: [{
+    id: "Q6",
+    text: "What is the main reason for your exam stress?",
+    options: ["Fear of failure", "Too much syllabus", "Lack of preparation", "Parents' expectations", "Time management"]
+  }, {
+    id: "Q7",
+    text: "Do you feel pressure to achieve high marks?",
+    options: ["Always", "Often", "Sometimes", "Never"]
+  }, {
+    id: "Q8",
+    text: "Does difficulty understanding subjects increase your stress?",
+    options: ["Yes", "Sometimes", "No"]
+  }, {
+    id: "Q9",
+    text: "Do you feel stressed when you have multiple exams close together?",
+    options: ["Always", "Often", "Sometimes", "Never"]
+  }, {
+    id: "Q10",
+    text: "Does comparing your academic performance with other students cause stress?",
+    options: ["Yes", "Sometimes", "No"]
+  }]
+}, {
+  title: "Section 3: Effects of Exam Stress",
+  questions: [{
+    id: "Q11",
+    text: "Does exam stress affect your concentration while studying?",
+    options: ["A lot", "Sometimes", "A little", "Not at all"]
+  }, {
+    id: "Q12",
+    text: "Does exam stress affect your sleeping routine?",
+    options: ["Always", "Often", "Sometimes", "Never"]
+  }, {
+    id: "Q13",
+    text: "Do you find it difficult to remember information during exams?",
+    options: ["Always", "Often", "Sometimes", "Never"]
+  }, {
+    id: "Q14",
+    text: "Does exam stress affect your confidence?",
+    options: ["Yes", "Sometimes", "No"]
+  }, {
+    id: "Q15",
+    text: "Do you feel mentally tired during exam preparation?",
+    options: ["Always", "Often", "Sometimes", "Never"]
+  }]
+}, {
+  title: "Section 4: Stress Management",
+  questions: [{
+    id: "Q16",
+    text: "How do you manage your exam stress?",
+    options: ["Making a study timetable", "Taking breaks", "Talking to friends or family", "Relaxation activities", "Other"]
+  }, {
+    id: "Q17",
+    text: "Do you take short breaks while studying?",
+    options: ["Always", "Often", "Sometimes", "Never"]
+  }, {
+    id: "Q18",
+    text: "Does proper preparation help reduce your exam stress?",
+    options: ["Yes", "Sometimes", "No"]
+  }, {
+    id: "Q19",
+    text: "Do your friends and family help you manage exam pressure?",
+    options: ["Yes", "Sometimes", "No"]
+  }, {
+    id: "Q20",
+    text: "What do you think is the best way to reduce exam stress among university students?",
+    options: ["Better time management", "Guidance from teachers", "Support from family", "Less academic pressure", "All of these"]
+  }]
+}];
+const ALL_QUESTIONS = SECTIONS.flatMap(s => s.questions);
+function loadResponses() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+  } catch (e) {
+    return [];
+  }
+}
+function saveResponses(list) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+}
+function loadEmails() {
+  try {
+    return JSON.parse(localStorage.getItem(EMAILS_KEY) || "[]");
+  } catch (e) {
+    return [];
+  }
+}
+function saveEmails(list) {
+  localStorage.setItem(EMAILS_KEY, JSON.stringify(list));
+}
+function isValidEmail(v) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+}
+function isUmtEmail(v) {
+  return isValidEmail(v) && v.toLowerCase().endsWith("@umt.edu.pk");
+}
+function countBy(responses, qid) {
+  const q = ALL_QUESTIONS.find(x => x.id === qid);
+  const counts = {};
+  q.options.forEach(o => counts[o] = 0);
+  responses.forEach(r => {
+    const a = r.answers[qid];
+    if (a && counts[a] !== undefined) counts[a]++;
+  });
+  return {
+    labels: q.options,
+    data: q.options.map(o => counts[o])
+  };
+}
+function App() {
+  const [view, setView] = useState("gate");
+  const [email, setEmail] = useState("");
+  const [emailError, setEmailError] = useState("");
+  const [duplicate, setDuplicate] = useState(false);
+  const [sectionIdx, setSectionIdx] = useState(0);
+  const [answers, setAnswers] = useState({});
+  const [sectionError, setSectionError] = useState("");
+  const [resultsPass, setResultsPass] = useState("");
+  const [resultsUnlocked, setResultsUnlocked] = useState(false);
+  const [responses, setResponses] = useState(loadResponses());
+  const setAnswer = (qid, val) => setAnswers(prev => ({
+    ...prev,
+    [qid]: val
+  }));
+  const handleGate = e => {
+    e.preventDefault();
+    setDuplicate(false);
+    setEmailError("");
+    const v = email.trim();
+    if (!isUmtEmail(v)) {
+      if (!isValidEmail(v)) setEmailError("Please enter a valid email address.");else setEmailError("Only official UMT emails are allowed (must end with @umt.edu.pk). Gmail, Yahoo and other domains are not accepted.");
+      return;
+    }
+    const emails = loadEmails();
+    if (emails.includes(v.toLowerCase())) {
+      setDuplicate(true);
+      return;
+    }
+    setEmail(v);
+    setView("survey");
+  };
+  const validateSection = () => {
+    const qs = SECTIONS[sectionIdx].questions;
+    for (const q of qs) {
+      if (!answers[q.id]) {
+        setSectionError("Please answer all questions before continuing.");
+        return false;
+      }
+    }
+    setSectionError("");
+    return true;
+  };
+  const nextSection = () => {
+    if (!validateSection()) return;
+    if (sectionIdx < SECTIONS.length - 1) setSectionIdx(sectionIdx + 1);else submit();
+  };
+  const prevSection = () => {
+    if (sectionIdx > 0) setSectionIdx(sectionIdx - 1);
+  };
+  const submit = async () => {
+    const record = {
+      email: email.toLowerCase(),
+      answers: {
+        ...answers
+      },
+      timestamp: new Date().toISOString()
+    };
+    const list = loadResponses();
+    list.push(record);
+    saveResponses(list);
+    const emails = loadEmails();
+    emails.push(email.toLowerCase());
+    saveEmails(emails);
+    setResponses(list);
+    if (SHEET_WEB_APP_URL) {
+      try {
+        await fetch(SHEET_WEB_APP_URL, {
+          method: "POST",
+          mode: "no-cors",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify(record)
+        });
+      } catch (err) {
+        console.warn("Sheet sync failed", err);
+      }
+    }
+    setView("thanks");
+  };
+  const unlockResults = e => {
+    e.preventDefault();
+    if (resultsPass === "umt2026") setResultsUnlocked(true);else alert("Incorrect passcode.");
+  };
+  const exportCSV = () => {
+    const rows = loadResponses();
+    if (rows.length === 0) {
+      alert("No responses yet.");
+      return;
+    }
+    const header = ["Email", "Timestamp", ...ALL_QUESTIONS.map(q => q.id)];
+    const lines = [header.join(",")];
+    rows.forEach(r => {
+      const vals = [r.email, r.timestamp, ...ALL_QUESTIONS.map(q => `"${(r.answers[q.id] || "").replace(/"/g, '""')}"`)];
+      lines.push(vals.join(","));
+    });
+    const blob = new Blob([lines.join("\n")], {
+      type: "text/csv"
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "survey_responses.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+  if (view === "gate") {
+    return /*#__PURE__*/React.createElement("div", {
+      className: "min-h-screen flex items-center justify-center p-4"
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "w-full max-w-md bg-white rounded-2xl shadow-lg p-6 sm:p-8"
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "text-center mb-6"
+    }, /*#__PURE__*/React.createElement("h1", {
+      className: "text-2xl sm:text-3xl font-bold text-blue-900"
+    }, "Mind & Behavior Project"), /*#__PURE__*/React.createElement("p", {
+      className: "text-slate-600 mt-2"
+    }, "Survey Questionnaire: Stress Levels During Exams Among University Students"), /*#__PURE__*/React.createElement("p", {
+      className: "text-xs text-slate-400 mt-1"
+    }, "Target: University Students · Sample: 20 · 20 Questions")), /*#__PURE__*/React.createElement("form", {
+      onSubmit: handleGate,
+      className: "space-y-4"
+    }, /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("label", {
+      className: "block text-sm font-medium mb-1"
+    }, "Official UMT Email"), /*#__PURE__*/React.createElement("input", {
+      type: "email",
+      inputMode: "email",
+      value: email,
+      onChange: e => setEmail(e.target.value),
+      placeholder: "yourname@umt.edu.pk",
+      className: "w-full border border-slate-300 rounded-xl px-4 py-3 text-base focus:outline-none focus:ring-2 focus:ring-blue-500",
+      required: true
+    }), emailError && /*#__PURE__*/React.createElement("p", {
+      className: "text-red-600 text-sm mt-2"
+    }, emailError), duplicate && /*#__PURE__*/React.createElement("p", {
+      className: "text-red-600 text-sm mt-2"
+    }, "This email has already submitted the survey. Thank you!")), /*#__PURE__*/React.createElement("button", {
+      type: "submit",
+      className: "w-full bg-blue-700 hover:bg-blue-800 text-white font-semibold rounded-xl py-3 tap transition"
+    }, "Start Survey"), /*#__PURE__*/React.createElement("p", {
+      className: "text-xs text-slate-400 text-center"
+    }, "Only @umt.edu.pk addresses are accepted.")), /*#__PURE__*/React.createElement("div", {
+      className: "mt-6 text-center"
+    }, /*#__PURE__*/React.createElement("button", {
+      onClick: () => setView("results"),
+      className: "text-xs text-slate-400 underline"
+    }, "View Results (admin)"))));
+  }
+  if (view === "survey") {
+    const sec = SECTIONS[sectionIdx];
+    const progress = sectionIdx / SECTIONS.length * 100;
+    return /*#__PURE__*/React.createElement("div", {
+      className: "min-h-screen p-4 sm:p-6"
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "max-w-2xl mx-auto"
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "mb-4"
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "flex justify-between text-sm text-slate-600 mb-1"
+    }, /*#__PURE__*/React.createElement("span", null, sec.title), /*#__PURE__*/React.createElement("span", null, "Section ", sectionIdx + 1, " of ", SECTIONS.length)), /*#__PURE__*/React.createElement("div", {
+      className: "w-full bg-slate-200 rounded-full h-2.5"
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "bg-blue-700 h-2.5 rounded-full transition-all",
+      style: {
+        width: `${progress + 25}%`
+      }
+    }))), /*#__PURE__*/React.createElement("div", {
+      className: "space-y-6"
+    }, sec.questions.map(q => /*#__PURE__*/React.createElement("div", {
+      key: q.id,
+      className: "bg-white rounded-2xl shadow p-4 sm:p-5"
+    }, /*#__PURE__*/React.createElement("p", {
+      className: "font-medium mb-3"
+    }, q.id, ". ", q.text), /*#__PURE__*/React.createElement("div", {
+      className: "space-y-2"
+    }, q.options.map(opt => /*#__PURE__*/React.createElement("label", {
+      key: opt,
+      className: `flex items-center gap-3 p-3 rounded-xl border cursor-pointer tap ${answers[q.id] === opt ? "border-blue-600 bg-blue-50" : "border-slate-200"}`
+    }, /*#__PURE__*/React.createElement("input", {
+      type: "radio",
+      name: q.id,
+      value: opt,
+      checked: answers[q.id] === opt,
+      onChange: () => setAnswer(q.id, opt),
+      className: "w-5 h-5 accent-blue-700"
+    }), /*#__PURE__*/React.createElement("span", {
+      className: "text-base"
+    }, opt))))))), sectionError && /*#__PURE__*/React.createElement("p", {
+      className: "text-red-600 text-sm mt-3"
+    }, sectionError), /*#__PURE__*/React.createElement("div", {
+      className: "flex gap-3 mt-6"
+    }, sectionIdx > 0 && /*#__PURE__*/React.createElement("button", {
+      onClick: prevSection,
+      className: "flex-1 bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold rounded-xl py-3 tap"
+    }, "Back"), /*#__PURE__*/React.createElement("button", {
+      onClick: nextSection,
+      className: "flex-1 bg-blue-700 hover:bg-blue-800 text-white font-semibold rounded-xl py-3 tap"
+    }, sectionIdx === SECTIONS.length - 1 ? "Submit" : "Next"))));
+  }
+  if (view === "thanks") {
+    return /*#__PURE__*/React.createElement("div", {
+      className: "min-h-screen flex items-center justify-center p-4"
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "w-full max-w-md bg-white rounded-2xl shadow-lg p-8 text-center"
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "text-5xl mb-4"
+    }, "🎉"), /*#__PURE__*/React.createElement("h2", {
+      className: "text-2xl font-bold text-blue-900"
+    }, "Thank You for participating!"), /*#__PURE__*/React.createElement("p", {
+      className: "text-slate-600 mt-2"
+    }, "Your responses have been recorded. We appreciate your time."), /*#__PURE__*/React.createElement("button", {
+      onClick: () => {
+        setView("gate");
+        setEmail("");
+        setAnswers({});
+        setSectionIdx(0);
+      },
+      className: "mt-6 bg-blue-700 hover:bg-blue-800 text-white font-semibold rounded-xl py-3 px-6 tap"
+    }, "Back to Home")));
+  }
+  if (view === "results") {
+    if (!resultsUnlocked) {
+      return /*#__PURE__*/React.createElement("div", {
+        className: "min-h-screen flex items-center justify-center p-4"
+      }, /*#__PURE__*/React.createElement("div", {
+        className: "w-full max-w-sm bg-white rounded-2xl shadow-lg p-6"
+      }, /*#__PURE__*/React.createElement("h2", {
+        className: "text-xl font-bold text-blue-900 mb-4"
+      }, "Results Dashboard"), /*#__PURE__*/React.createElement("form", {
+        onSubmit: unlockResults,
+        className: "space-y-3"
+      }, /*#__PURE__*/React.createElement("input", {
+        type: "password",
+        value: resultsPass,
+        onChange: e => setResultsPass(e.target.value),
+        placeholder: "Enter passcode",
+        className: "w-full border border-slate-300 rounded-xl px-4 py-3 focus:outline-none focus:ring-2 focus:ring-blue-500"
+      }), /*#__PURE__*/React.createElement("button", {
+        type: "submit",
+        className: "w-full bg-blue-700 hover:bg-blue-800 text-white font-semibold rounded-xl py-3 tap"
+      }, "Unlock")), /*#__PURE__*/React.createElement("button", {
+        onClick: () => setView("gate"),
+        className: "mt-3 w-full text-slate-500 text-sm underline"
+      }, "Back")));
+    }
+    return /*#__PURE__*/React.createElement(ResultsDashboard, {
+      responses: responses,
+      exportCSV: exportCSV,
+      onBack: () => {
+        setResultsUnlocked(false);
+        setView("gate");
+      }
+    });
+  }
+  return null;
+}
+function ResultsDashboard({
+  responses,
+  exportCSV,
+  onBack
+}) {
+  const c1 = useRef(null),
+    c2 = useRef(null),
+    c3 = useRef(null),
+    c4 = useRef(null);
+  const chartsRef = useRef([]);
+  useEffect(() => {
+    chartsRef.current.forEach(ch => ch && ch.destroy());
+    chartsRef.current = [];
+    const makePie = (ref, qid, title) => {
+      const {
+        labels,
+        data
+      } = countBy(responses, qid);
+      return new Chart(ref.current, {
+        type: "pie",
+        data: {
+          labels,
+          datasets: [{
+            data,
+            backgroundColor: ["#1e3a8a", "#2563eb", "#3b82f6", "#60a5fa", "#93c5fd", "#bfdbfe"]
+          }]
+        },
+        options: {
+          responsive: true,
+          plugins: {
+            title: {
+              display: true,
+              text: title
+            }
+          }
+        }
+      });
+    };
+    const makeBar = (ref, qid, title) => {
+      const {
+        labels,
+        data
+      } = countBy(responses, qid);
+      return new Chart(ref.current, {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [{
+            label: "Responses",
+            data,
+            backgroundColor: "#2563eb"
+          }]
+        },
+        options: {
+          responsive: true,
+          plugins: {
+            title: {
+              display: true,
+              text: title
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              ticks: {
+                precision: 0
+              }
+            }
+          }
+        }
+      });
+    };
+    if (c1.current) chartsRef.current.push(makePie(c1, "Q2", "Overall Exam Stress Levels (Q1–Q2)"));
+    if (c2.current) chartsRef.current.push(makeBar(c2, "Q6", "Main Causes of Exam Stress (Q6–Q10)"));
+    if (c3.current) chartsRef.current.push(makeBar(c3, "Q11", "Effects on Concentration and Sleep (Q11–Q15)"));
+    if (c4.current) chartsRef.current.push(makePie(c4, "Q16", "Ways Students Manage Stress (Q16–Q20)"));
+    return () => chartsRef.current.forEach(ch => ch && ch.destroy());
+  }, [responses]);
+  return /*#__PURE__*/React.createElement("div", {
+    className: "min-h-screen p-4 sm:p-6"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "max-w-5xl mx-auto"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6"
+  }, /*#__PURE__*/React.createElement("h2", {
+    className: "text-2xl font-bold text-blue-900"
+  }, "Results Dashboard"), /*#__PURE__*/React.createElement("div", {
+    className: "flex gap-2"
+  }, /*#__PURE__*/React.createElement("button", {
+    onClick: exportCSV,
+    className: "bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl py-2 px-4 tap"
+  }, "Export CSV"), /*#__PURE__*/React.createElement("button", {
+    onClick: onBack,
+    className: "bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold rounded-xl py-2 px-4 tap"
+  }, "Back"))), /*#__PURE__*/React.createElement("p", {
+    className: "text-slate-600 mb-6"
+  }, "Total responses: ", responses.length), /*#__PURE__*/React.createElement("div", {
+    className: "grid grid-cols-1 md:grid-cols-2 gap-6"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "bg-white rounded-2xl shadow p-4"
+  }, /*#__PURE__*/React.createElement("canvas", {
+    ref: c1
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "bg-white rounded-2xl shadow p-4"
+  }, /*#__PURE__*/React.createElement("canvas", {
+    ref: c2
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "bg-white rounded-2xl shadow p-4"
+  }, /*#__PURE__*/React.createElement("canvas", {
+    ref: c3
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "bg-white rounded-2xl shadow p-4"
+  }, /*#__PURE__*/React.createElement("canvas", {
+    ref: c4
+  })))));
+}
+ReactDOM.createRoot(document.getElementById("root")).render(/*#__PURE__*/React.createElement(App, null));
+
+  </script>
+</body>
+</html>
