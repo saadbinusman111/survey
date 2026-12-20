@@ -239,9 +239,23 @@ function App() {
     }
     setView("thanks");
   };
+  const clearAll = () => {
+    if (!window.confirm("Clear all saved responses and emails? This cannot be undone.")) return;
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(EMAILS_KEY);
+    setResponses([]);
+  };
+  const removeEmail = (em) => {
+    if (!window.confirm("Remove submission for " + em + "?")) return;
+    const newResponses = loadResponses().filter(r => r.email !== em);
+    const newEmails = loadEmails().filter(e => e !== em);
+    saveResponses(newResponses);
+    saveEmails(newEmails);
+    setResponses(newResponses);
+  };
   const unlockResults = e => {
     e.preventDefault();
-    if (resultsPass === "umt2026") setResultsUnlocked(true);else alert("Incorrect passcode.");
+    if (resultsPass === "umt2026") { setResponses(loadResponses()); setResultsUnlocked(true); } else alert("Incorrect passcode.");
   };
   const exportCSV = () => {
     const rows = loadResponses();
@@ -303,7 +317,7 @@ function App() {
     }, "Only @umt.edu.pk addresses are accepted.")), /*#__PURE__*/React.createElement("div", {
       className: "mt-6 text-center"
     }, /*#__PURE__*/React.createElement("button", {
-      onClick: () => setView("results"),
+      onClick: () => { setResponses(loadResponses()); setView("results"); },
       className: "text-xs text-slate-400 underline"
     }, "View Results (admin)"))));
   }
@@ -407,6 +421,9 @@ function App() {
     return /*#__PURE__*/React.createElement(ResultsDashboard, {
       responses: responses,
       exportCSV: exportCSV,
+      clearAll: clearAll,
+      removeEmail: removeEmail,
+      reload: () => setResponses(loadResponses()),
       onBack: () => {
         setResultsUnlocked(false);
         setView("gate");
@@ -418,6 +435,9 @@ function App() {
 function ResultsDashboard({
   responses,
   exportCSV,
+  clearAll,
+  removeEmail,
+  reload,
   onBack
 }) {
   const c1 = useRef(null),
@@ -507,11 +527,17 @@ function ResultsDashboard({
     onClick: exportCSV,
     className: "bg-green-600 hover:bg-green-700 text-white font-semibold rounded-xl py-2 px-4 tap"
   }, "Export CSV"), /*#__PURE__*/React.createElement("button", {
+    onClick: reload,
+    className: "bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl py-2 px-4 tap"
+  }, "Refresh"), /*#__PURE__*/React.createElement("button", {
+    onClick: clearAll,
+    className: "bg-red-600 hover:bg-red-700 text-white font-semibold rounded-xl py-2 px-4 tap"
+  }, "Clear data"), /*#__PURE__*/React.createElement("button", {
     onClick: onBack,
     className: "bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold rounded-xl py-2 px-4 tap"
   }, "Back"))), /*#__PURE__*/React.createElement("p", {
     className: "text-slate-600 mb-6"
-  }, "Total responses: ", responses.length), /*#__PURE__*/React.createElement("div", {
+  }, "Total responses: ", responses.length), /*#__PURE__*/React.createElement("div", { className: "mb-6 space-y-2" }, responses.map(r => /*#__PURE__*/React.createElement("div", { key: r.email, className: "flex items-center justify-between bg-white rounded-xl shadow p-3" }, /*#__PURE__*/React.createElement("span", { className: "text-sm break-all" }, r.email), /*#__PURE__*/React.createElement("button", { onClick: () => removeEmail(r.email), className: "text-red-600 text-sm underline ml-3" }, "Remove")))), /*#__PURE__*/React.createElement("div", {
     className: "grid grid-cols-1 md:grid-cols-2 gap-6"
   }, /*#__PURE__*/React.createElement("div", {
     className: "bg-white rounded-2xl shadow p-4"
